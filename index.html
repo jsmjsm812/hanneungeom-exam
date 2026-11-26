@@ -145,11 +145,12 @@ const exHtml=q=>EX.has(q.r+'_'+q.n)?`<div class="exp"><div class="exh">해설집
 const OX={};
 async function loadOx(r){if(OX[r]!==undefined)return OX[r];try{const x=await fetch('ox/r'+r+'.json');OX[r]=x.ok?await x.json():null}catch(e){OX[r]=null}return OX[r]}
 const CN=['①','②','③','④','⑤'];
+function oxHtml(e,q,k){if(!(e&&e.o&&e.o.length===5))return '';const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  return `<div class="oxb"><div class="exh">선지별 풀이${e.s?` <span class="sub">${esc(e.s)}</span>`:''}</div>${e.o.map((t,i)=>{const n=i+1,c=n===q.a?'ok':(n===k?'no':'');
+  return `<div class="oxr ${c}"><b>${CN[i]}</b><span>${esc(t)}${n===k&&n!==q.a?' <em>← 내가 고른 답</em>':''}</span></div>`}).join('')}</div>`}
 async function showOx(q,k,noScroll){const d=await loadOx(q.r),e=d&&d[q.n],el=$('#ox');
   if(!el||!sess||sess.list[sess.i]!==q)return;
-  if(e&&e.o&&e.o.length===5){const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
-    el.innerHTML=`<div class="oxb"><div class="exh">선지별 풀이${e.s?` <span class="sub">${esc(e.s)}</span>`:''}</div>${e.o.map((t,i)=>{const n=i+1,c=n===q.a?'ok':(n===k?'no':'');
-    return `<div class="oxr ${c}"><b>${CN[i]}</b><span>${esc(t)}${n===k&&n!==q.a?' <em>← 내가 고른 답</em>':''}</span></div>`}).join('')}</div>`}
+  el.innerHTML=oxHtml(e,q,k);
   if(!noScroll)$('#ex').scrollIntoView({behavior:'smooth',block:'nearest'})}
 function nextQ(){sess.i++;sess.picked=null;quizView()}
 function result(){const s=sess,c=s.res.filter(x=>x.ok).length,bad=s.res.filter(x=>!x.ok);
@@ -198,12 +199,18 @@ function mockResult(){const s=sess,ok=i=>s.ans[i]===s.list[i].a,c=s.list.filter(
    <div class="stat"><b>${sc}점</b>${full}점 만점</div><div class="stat"><b>${c} / 50</b>맞힌 문항</div>
    <div class="stat"><b>${g}</b>심화 기준</div>${s.min!=null?`<div class="stat"><b>${s.min}분</b>걸린 시간</div>`:''}</div>
    <div class="sub" style="margin-top:8px">각 문항의 원래 회차 정답표 배점(1~3점)으로 채점했어요. 틀린 문항: 3점 ${lost[2]}개 · 2점 ${lost[1]}개 · 1점 ${lost[0]}개. 급수는 1급 80점, 2급 70점, 3급 60점 이상이에요.</div></div>
-  <div class="card"><h2>문항별 결과</h2><div class="sub">번호를 누르면 문제와 해설을 볼 수 있어요.</div>
+  <div class="card"><h2>문항별 결과</h2><div class="sub">번호를 누르면 문제와 해설을 볼 수 있어요. ${bad.length?`<a href="javascript:void 0" onclick="$('#wl').scrollIntoView({behavior:'smooth'})">틀린 문제 정답·해설 바로 보기 ↓</a>`:''}</div>
    <div class="sheet">${s.list.map((q,i)=>`<button class="${ok(i)?'o':'x'}" title="${q.p}점" onclick="mockRev(${i})">${i+1}</button>`).join('')}</div></div>
   <div class="card"><h2>시대별</h2><div class="stats">${ERAS.filter(e=>es[e]).map(e=>`<div class="stat"><b>${es[e][0]}/${es[e][1]}</b>${e}</div>`).join('')}</div></div>
+  ${bad.length?`<h2 id="wl" style="margin:22px 0 10px">틀린 문제 정답·해설 (${bad.length}문항)</h2>`+s.list.map((q,i)=>ok(i)?'':`<div class="card"><div class="meta"><b>모의고사 ${i+1}번</b><span class="tag">원래 제${q.r}회 ${q.n}번</span><span class="tag">${era(q)}</span><span>${q.p}점</span></div>
+   <div>${s.ans[i]?`내가 고른 답 <b class="badc">${s.ans[i]}번</b>`:'<b class="badc">안 푼 문항</b>'} · 정답 <b class="good">${q.a}번</b></div>
+   <div class="wn" style="margin-top:8px"><div class="qimg"><img loading="lazy" src="q/${q.id}.jpg" alt="문항"></div><div id="wox${i}" class="sub">풀이 불러오는 중…</div></div>
+   <details style="margin-top:10px"><summary>해설집 보기</summary>${exHtml(q).replace('<img ','<img loading="lazy" ')}</details></div>`).join(''):''}
   <div class="row"><button class="p" onclick="startMock()">새 모의고사</button>
    ${bad.length?`<button onclick='begin(${JSON.stringify(bad.map(q=>q.id))}.map(i=>byId[i]),"모의고사 틀린 문제")'>틀린 문제 다시 풀기 (${bad.length})</button>`:''}
-   <button onclick="sess=null;go('')">처음으로</button></div>`;window.scrollTo(0,0)}
+   <button onclick="sess=null;go('')">처음으로</button></div>`;window.scrollTo(0,0);
+  // 선지별 풀이는 회차별 json이라 비동기로 채움
+  s.list.forEach(async(q,i)=>{if(ok(i))return;const d=await loadOx(q.r),el=$('#wox'+i);if(el)el.innerHTML=oxHtml(d&&d[q.n],q,s.ans[i])||'선지별 풀이가 없어요. 아래 해설집을 보세요.';if(el)el.classList.remove('sub')})}
 function mockRev(i){const s=sess,q=s.list[i],k=s.ans[i];s.i=i;
   $('#app').innerHTML=`<div class="qwrap"><div><div class="meta"><b>모의고사 ${i+1}번</b><span class="tag">원래 제${q.r}회 ${q.n}번</span><span class="tag">${era(q)}</span></div>
   <div class="qimg"><img src="q/${q.id}.jpg" alt="문항"></div><div id="ox"></div><div id="ex">${exHtml(q)}</div></div>
