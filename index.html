@@ -44,6 +44,12 @@ h2{font-size:16px;margin:0 0 10px}.sub{color:var(--mut);font-size:13px}
 .wn{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}@media(max-width:760px){.wn{grid-template-columns:1fr}}
 textarea{width:100%;min-height:70px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg)}
 .good{color:var(--ok);font-weight:700}.badc{color:var(--bad);font-weight:700}
+.opts button.chosen{background:var(--acc);color:var(--accfg);border-color:var(--acc)}.opts button.chosen small{color:var(--accfg)}
+.sheet{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;margin-top:8px}.sheet button{padding:4px 0;font-size:12px;border-radius:6px}
+.sheet .on{background:var(--sel)}.sheet .cur{outline:2px solid var(--acc)}
+.sheet .o{background:color-mix(in srgb,var(--ok) 25%,var(--card))}.sheet .x{background:color-mix(in srgb,var(--bad) 22%,var(--card))}
+details.card{padding:8px 12px}details summary{cursor:pointer;font-weight:700}
+@media(max-width:760px){.sheet{grid-template-columns:repeat(10,minmax(0,1fr))}}
 </style></head><body>
 <header><h1 onclick="go('')">한능검 심화 기출 문제은행</h1><span class="sub">56~80회 · 개인 학습용</span><span class="sp"></span>
 <button onclick="go('wrong')">오답노트 <b id="wc"></b></button><button id="thm" onclick="cycleTheme()"></button></header>
@@ -67,18 +73,22 @@ addEventListener('hashchange',route);
 function route(){const h=location.hash.slice(1);$('#thm').textContent=themeLabel();updWc();
   if(h==='wrong')return wrongView();
   if(h==='quiz'&&sess)return quizView();
+  if(h==='mock'){if(sess&&sess.mock)return mockView();if(loadMock())return resumeMock()}
   return home()}
 let cfg={eras:new Set(),rounds:new Set(),n:50,mode:'all'};
 function home(){
   const total=Object.values(rec).reduce((a,x)=>a+x.t,0),w=Object.values(rec).reduce((a,x)=>a+x.w,0);
   const solved=Object.values(rec).filter(x=>x.t>0).length, wrongOpen=Object.values(rec).filter(x=>x.w>0&&!x.done).length;
   const eraCnt={};Q.filter(q=>q.a).forEach(q=>eraCnt[era(q)]=(eraCnt[era(q)]||0)+1);
-  const rs=Object.keys(D.rounds).map(Number).sort((a,b)=>b-a);
+  const rs=Object.keys(D.rounds).map(Number).sort((a,b)=>b-a),mk=loadMock();
   $('#app').innerHTML=`
   <div class="card"><h2>내 기록</h2><div class="stats">
    <div class="stat"><b>${solved}</b>푼 문제 (${Q.filter(q=>q.a).length}문항 중)</div>
    <div class="stat"><b>${total?Math.round((total-w)/total*100):0}%</b>정답률 (${total-w}/${total})</div>
    <div class="stat"><b>${wrongOpen}</b>복습할 오답</div></div></div>
+  <div class="card"><h2>모의고사</h2>
+   <div class="sub">실제 시험처럼 1번부터 50번까지 풀어요. 번호마다 56~80회 중 한 회차의 같은 번호 문제가 나와요. 푸는 동안엔 정답을 안 보여 주고, 제출하면 한 번에 채점해요. 중간에 닫아도 이 브라우저에서 이어서 풀 수 있어요.</div>
+   <div class="row"><button class="p" onclick="startMock()">새 모의고사 시작</button>${mk?`<button onclick="resumeMock()">이어서 풀기 (${mk.ans.filter(x=>x).length}/50 답함)</button>`:''}</div></div>
   <div class="card"><h2>섞어서 풀기</h2>
    <div class="sub">기본 50문항이고, 한능검처럼 1번부터 순서대로 나와요(1번 자리엔 아무 회차의 1번 문제, 2번 자리엔 2번 문제…). 시대를 고르면 그 시대 문항만 무작위 순서로 나와요(번호 순이 아니에요). 시대를 안 고르면 전체에서 뽑아요. 정답표가 있는 문항만 나와요.</div>
    <div class="row"><b>시대</b><div class="chips">${ERAS.map(e=>`<span class="chip ${cfg.eras.has(e)?'on':''}" onclick="tg('eras','${e}')">${e} <small>${eraCnt[e]||0}</small></span>`).join('')}</div></div>
@@ -127,24 +137,76 @@ function pick(k){const s=sess,q=s.list[s.i];if(s.picked!=null)return;s.picked=k;
   const ok=k===q.a,r=R(q.id);r.t++;if(!ok){r.w++;r.last=k;r.done=0}
   s.res.push({id:q.id,k,ok});save();
   for(let b=1;b<=5;b++){const el=$('#o'+b);el.disabled=true;if(b===q.a)el.classList.add(ok?'right':'key');if(b===k&&!ok)el.classList.add('wrong')}
-  $('#ex').innerHTML=EX.has(q.r+'_'+q.n)?`<div class="exp"><div class="exh">해설집 <span class="sub">제${q.r}회 · 전자문제집 CBT 이용자 작성 · 참고용</span></div><div class="qimg"><img src="ex/${q.id}.jpg" alt="해설"></div></div>`:'<div class="exp sub">이 회차는 해설집이 없어요.</div>';
+  $('#ex').innerHTML=exHtml(q);
   showOx(q,k);
   $('#fb').innerHTML=`<div class="card"><b class="${ok?'good':'badc'}">${ok?'정답!':'오답 · 정답은 '+q.a+'번'}</b>
    <div class="row"><button class="p" onclick="nextQ()">${s.i+1>=s.list.length?'결과 보기':'다음 문제 ▶'}</button></div></div>`}
+const exHtml=q=>EX.has(q.r+'_'+q.n)?`<div class="exp"><div class="exh">해설집 <span class="sub">제${q.r}회 · 전자문제집 CBT 이용자 작성 · 참고용</span></div><div class="qimg"><img src="ex/${q.id}.jpg" alt="해설"></div></div>`:'<div class="exp sub">이 회차는 해설집이 없어요.</div>';
 const OX={};
 async function loadOx(r){if(OX[r]!==undefined)return OX[r];try{const x=await fetch('ox/r'+r+'.json');OX[r]=x.ok?await x.json():null}catch(e){OX[r]=null}return OX[r]}
 const CN=['①','②','③','④','⑤'];
-async function showOx(q,k){const d=await loadOx(q.r),e=d&&d[q.n],el=$('#ox');
+async function showOx(q,k,noScroll){const d=await loadOx(q.r),e=d&&d[q.n],el=$('#ox');
   if(!el||!sess||sess.list[sess.i]!==q)return;
   if(e&&e.o&&e.o.length===5){const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
     el.innerHTML=`<div class="oxb"><div class="exh">선지별 풀이${e.s?` <span class="sub">${esc(e.s)}</span>`:''}</div>${e.o.map((t,i)=>{const n=i+1,c=n===q.a?'ok':(n===k?'no':'');
     return `<div class="oxr ${c}"><b>${CN[i]}</b><span>${esc(t)}${n===k&&n!==q.a?' <em>← 내가 고른 답</em>':''}</span></div>`}).join('')}</div>`}
-  $('#ex').scrollIntoView({behavior:'smooth',block:'nearest'})}
+  if(!noScroll)$('#ex').scrollIntoView({behavior:'smooth',block:'nearest'})}
 function nextQ(){sess.i++;sess.picked=null;quizView()}
 function result(){const s=sess,c=s.res.filter(x=>x.ok).length,bad=s.res.filter(x=>!x.ok);
   $('#app').innerHTML=`<div class="card"><h2>${s.title} 결과</h2><div class="stats"><div class="stat"><b>${c} / ${s.res.length}</b>정답</div><div class="stat"><b>${Math.round(c/s.res.length*100)}%</b>정답률</div></div>
    <div class="row"><button class="p" onclick="go('wrong')">오답노트 보기 (${bad.length})</button><button onclick="sess=null;go('')">처음으로</button>
    ${bad.length?`<button onclick="begin(ordered(sess.res.filter(x=>!x.ok).map(x=>byId[x.id])),'틀린 문제 다시')">틀린 문제 다시 풀기</button>`:''}</div></div>`}
+// ── 모의고사: 번호마다 아무 회차의 같은 번호 문제 1개, 제출 전엔 채점 안 함
+function startMock(){
+  if(loadMock()&&!confirm('진행 중인 모의고사가 있어요. 지우고 새로 시작할까요?'))return;
+  const pool=Q.filter(q=>q.a),list=[];
+  for(let n=1;n<=50;n++){const c=pool.filter(q=>q.n===n);list.push(c[Math.floor(Math.random()*c.length)])}
+  sess={mock:1,list,i:0,title:'모의고사',ans:Array(50).fill(0),t0:Date.now()};saveMock();go('mock');route()}
+function saveMock(){try{if(sess&&sess.mock&&!sess.done)localStorage.setItem('hn_mock',JSON.stringify({ids:sess.list.map(q=>q.id),ans:sess.ans,i:sess.i,t0:sess.t0}));else localStorage.removeItem('hn_mock')}catch(e){}}
+function loadMock(){try{const m=JSON.parse(localStorage.getItem('hn_mock')||'null');if(m&&m.ids.length===50&&m.ids.every(id=>byId[id]))return m}catch(e){}return null}
+function resumeMock(){const m=loadMock();if(!m)return home();sess={mock:1,list:m.ids.map(id=>byId[id]),i:m.i,title:'모의고사',ans:m.ans,t0:m.t0};
+  if(location.hash==='#mock')mockView();else go('mock')}
+function mockView(){const s=sess;if(s.done)return mockResult();
+  const q=s.list[s.i],a=s.ans[s.i],left=s.ans.filter(x=>!x).length;
+  $('#app').innerHTML=`<div class="qwrap"><div><div class="meta"><b>모의고사 ${s.i+1}번</b><span class="tag">원래 제${q.r}회 ${q.n}번</span><span>채점은 제출할 때 한 번에 해요</span></div>
+  <div class="qimg"><img src="q/${q.id}.jpg" alt="문항"></div></div>
+  <aside class="side"><div class="prog"><b>${s.i+1}</b> / 50 · 안 푼 문항 ${left}</div>
+  <div class="opts">${[1,2,3,4,5].map(k=>`<button class="${a===k?'chosen':''}" onclick="mark(${k})">${k}<small>키 ${k}</small></button>`).join('')}</div>
+  <div class="row" style="margin:0"><button style="flex:1" onclick="mv(-1)" ${s.i?'':'disabled'}>◀ 이전</button><button style="flex:1" onclick="mv(1)" ${s.i<49?'':'disabled'}>다음 ▶</button></div>
+  <details class="card" ${innerWidth>760?'open':''}><summary>답안지</summary><div class="sheet">${s.ans.map((x,i)=>`<button class="${x?'on':''} ${i===s.i?'cur':''}" onclick="mv(${i}-sess.i)">${i+1}</button>`).join('')}</div></details>
+  <button class="p" onclick="submitMock()">제출하고 채점</button></aside></div>`;
+  window.scrollTo(0,0)}
+function mark(k){const s=sess;s.ans[s.i]=s.ans[s.i]===k?0:k;saveMock();mockView()}
+function mv(d){sess.i=Math.max(0,Math.min(49,sess.i+d));saveMock();mockView()}
+addEventListener('keydown',e=>{if(!sess||!sess.mock||sess.done||location.hash!=='#mock')return;
+  if(e.key>='1'&&e.key<='5')mark(+e.key);else if(e.key==='ArrowRight')mv(1);else if(e.key==='ArrowLeft')mv(-1)});
+function submitMock(){const s=sess,left=s.ans.filter(x=>!x).length;
+  if(!confirm(left?`안 푼 문항이 ${left}개 있어요. 그래도 제출할까요?`:'제출하고 채점할까요?'))return;
+  s.done=1;s.min=Math.round((Date.now()-s.t0)/60000);
+  // 안 푼 문항도 오답노트에 쌓이게 틀린 것으로 기록
+  s.list.forEach((q,i)=>{const k=s.ans[i],r=R(q.id);r.t++;if(k!==q.a){r.w++;r.done=0;if(k)r.last=k}});
+  save();saveMock();mockResult()}
+function mockResult(){const s=sess,ok=i=>s.ans[i]===s.list[i].a,c=s.list.filter((q,i)=>ok(i)).length,sc=c*2;
+  const g=sc>=80?'1급':sc>=70?'2급':sc>=60?'3급':'불합격',es={};
+  s.list.forEach((q,i)=>{const o=es[era(q)]||(es[era(q)]=[0,0]);o[1]++;if(ok(i))o[0]++});
+  const bad=s.list.filter((q,i)=>!ok(i));
+  $('#app').innerHTML=`<div class="card"><h2>모의고사 결과</h2><div class="stats">
+   <div class="stat"><b>${sc}점</b>100점 환산</div><div class="stat"><b>${c} / 50</b>맞힌 문항</div>
+   <div class="stat"><b>${g}</b>심화 기준</div>${s.min!=null?`<div class="stat"><b>${s.min}분</b>걸린 시간</div>`:''}</div>
+   <div class="sub" style="margin-top:8px">문항당 2점으로 계산했어요. 실제 시험은 문항마다 1~3점이라 실제 점수와 조금 다를 수 있어요. 급수는 1급 80점, 2급 70점, 3급 60점 이상이에요.</div></div>
+  <div class="card"><h2>문항별 결과</h2><div class="sub">번호를 누르면 문제와 해설을 볼 수 있어요.</div>
+   <div class="sheet">${s.list.map((q,i)=>`<button class="${ok(i)?'o':'x'}" onclick="mockRev(${i})">${i+1}</button>`).join('')}</div></div>
+  <div class="card"><h2>시대별</h2><div class="stats">${ERAS.filter(e=>es[e]).map(e=>`<div class="stat"><b>${es[e][0]}/${es[e][1]}</b>${e}</div>`).join('')}</div></div>
+  <div class="row"><button class="p" onclick="startMock()">새 모의고사</button>
+   ${bad.length?`<button onclick='begin(${JSON.stringify(bad.map(q=>q.id))}.map(i=>byId[i]),"모의고사 틀린 문제")'>틀린 문제 다시 풀기 (${bad.length})</button>`:''}
+   <button onclick="sess=null;go('')">처음으로</button></div>`;window.scrollTo(0,0)}
+function mockRev(i){const s=sess,q=s.list[i],k=s.ans[i];s.i=i;
+  $('#app').innerHTML=`<div class="qwrap"><div><div class="meta"><b>모의고사 ${i+1}번</b><span class="tag">원래 제${q.r}회 ${q.n}번</span><span class="tag">${era(q)}</span></div>
+  <div class="qimg"><img src="q/${q.id}.jpg" alt="문항"></div><div id="ox"></div><div id="ex">${exHtml(q)}</div></div>
+  <aside class="side"><div class="card"><b class="${k===q.a?'good':'badc'}">${k===q.a?'정답':(k?'오답 · 고른 답 '+k+'번':'안 푼 문항')}</b><div>정답 <b class="good">${q.a}번</b></div></div>
+  <div class="row" style="margin:0"><button style="flex:1" onclick="mockRev(${i-1})" ${i?'':'disabled'}>◀ 이전</button><button style="flex:1" onclick="mockRev(${i+1})" ${i<49?'':'disabled'}>다음 ▶</button></div>
+  <button onclick="mockResult()">결과로 돌아가기</button></aside></div>`;
+  showOx(q,k,1);window.scrollTo(0,0)}
 let wf={era:'',hideDone:true,sort:'num'};
 function wrongView(){
   let ids=Object.keys(rec).filter(id=>rec[id].w>0&&byId[id]);
